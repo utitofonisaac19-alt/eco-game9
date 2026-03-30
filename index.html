@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>奇妙大自然：生态小卫士</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #333; font-family: 'Microsoft YaHei', sans-serif; }
+        
+        #game-container { 
+            position: relative; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; 
+            background-image: url('assets/bg.jpg'); 
+            background-size: cover; 
+            background-position: center;
+        }
+        
+        .input_video { display: none; }
+        .output_canvas { width: 100%; height: 100%; object-fit: cover; position: absolute; top: 0; left: 0; z-index: 1;}
+        
+        .ui-layer { 
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; 
+            background: rgba(255, 255, 255, 0.1); 
+            backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+            z-index: 10; transition: opacity 0.3s; 
+        }
+        
+        .hidden { display: none !important; }
+        
+        .title { 
+            font-size: 70px; color: #d35400; font-weight: 900; margin-bottom: 10px; 
+            text-shadow: 0 0 20px rgba(255,255,255,1), 3px 3px 0px rgba(255,255,255,0.8); letter-spacing: 3px;
+        }
+
+        .hand-guide {
+            font-size: 38px; color: #c0392b; font-weight: bold; margin-bottom: 20px;
+            text-shadow: 0 0 15px white, 0 0 5px white;
+            background: rgba(255,255,255,0.6); padding: 5px 30px; border-radius: 50px; border: 2px dashed #e74c3c;
+        }
+        .hand-icon { display: inline-block; animation: wave 0.8s infinite alternate ease-in-out; transform-origin: bottom center; }
+        @keyframes wave { 0% { transform: rotate(-20deg); } 100% { transform: rotate(30deg); } }
+        
+        .card-container { display: flex; gap: 40px; margin-top: 10px; }
+        
+        .card { 
+            width: 440px; padding: 35px; border-radius: 18px; 
+            background: rgba(253, 251, 247, 0.88); 
+            backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        
+        .card.green { box-shadow: 0 15px 35px rgba(46, 204, 113, 0.15), inset 0 0 0 2px rgba(46, 204, 113, 0.5); }
+        .card.red { box-shadow: 0 15px 35px rgba(231, 76, 60, 0.15), inset 0 0 0 2px rgba(231, 76, 60, 0.5); }
+        
+        .card h2 { margin-top: 0; font-size: 28px; text-align: center; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid rgba(0,0,0,0.08); letter-spacing: 1px;}
+        .card.green h2 { color: #27ae60; }
+        .card.red h2 { color: #c0392b; }
+        .card p { font-size: 19px; color: #2c3e50; line-height: 1.8; margin: 12px 0; font-weight: bold; }
+        .card p strong { color: #c0392b; font-size: 21px;}
+        
+        .grid-container { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-top: 20px; }
+        .grid-item { display: flex; flex-direction: column; align-items: center; justify-content: center; transition: transform 0.2s;}
+        .grid-item:hover { transform: scale(1.08); }
+        .grid-item img { width: 55px; height: 55px; object-fit: contain; margin-bottom: 8px; filter: drop-shadow(0px 3px 5px rgba(0,0,0,0.15)); }
+        .grid-item span { font-size: 14px; font-weight: bold; text-align: center; color: #34495e; text-shadow: 0 1px 1px rgba(255,255,255,0.8);}
+
+        .hint { 
+            margin-top: 40px; font-size: 30px; color: #a04000; font-weight: bold; 
+            text-shadow: 0 0 10px rgba(255,255,255,1), 1px 1px 2px rgba(255,255,255,0.8); 
+            animation: pulse 2s infinite; cursor: pointer;
+            background: rgba(255,255,255,0.8); padding: 10px 40px; border-radius: 50px; box-shadow: 0 4px 10px rgba(0,0,0,0.15); border: 2px solid rgba(255,200,100,0.5);
+        }
+        @keyframes pulse { 0% { opacity: 0.8; transform: scale(1);} 50% { opacity: 1; transform: scale(1.03);} 100% { opacity: 0.8; transform: scale(1);} }
+        
+        #loading { position: absolute; top: 20px; left: 20px; color: white; background: rgba(0,0,0,0.7); padding: 10px 20px; border-radius: 5px; z-index: 100; font-size: 18px;}
+        
+        .hud-box {
+            position: absolute; top: 25px; padding: 8px 35px; border-radius: 50px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 248, 235, 0.85) 100%);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.15), inset 0 -4px 8px rgba(211, 84, 0, 0.1);
+            border: 2px solid rgba(255, 180, 80, 0.7);
+            font-size: 26px; font-weight: 900; color: #873600; 
+            backdrop-filter: blur(10px); display: none; z-index: 5;
+        }
+        #hud-score { left: 30px; }
+        #hud-time { right: 30px; }
+        
+        #score-val, #time-val { 
+            font-size: 48px; display: inline-block; vertical-align: middle; 
+            margin: 0 8px; text-shadow: 0 2px 8px rgba(0,0,0,0.15); 
+        }
+
+        #damage-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 0, 0, 0.4); pointer-events: none; opacity: 0; z-index: 8;
+            transition: opacity 0.1s;
+        }
+
+        /* 👑 官方版权落款样式 (放大加粗、带半透明磨砂底座) */
+        .footer-credits {
+            position: absolute;
+            bottom: 25px;
+            padding: 8px 30px;
+            border-radius: 30px;
+            background: rgba(255, 255, 255, 0.65); /* 半透明白底，防止背景太花看不清字 */
+            backdrop-filter: blur(4px);
+            font-size: 22px; /* 字号显著放大 */
+            color: #1a252f;
+            font-weight: 900; /* 最粗体 */
+            letter-spacing: 1px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); /* 微微的投影增加立体感 */
+            z-index: 20;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <video class="input_video" autoplay playsinline></video>
+    <canvas class="output_canvas"></canvas>
+    <div id="damage-overlay"></div>
+    
+    <div id="hud-score" class="hud-box">🌟 得分: <span id="score-val">0</span></div>
+    <div id="hud-time" class="hud-box">⏳ 倒计时: <span id="time-val">60</span> <span style="font-size: 20px;">s</span></div>
+    
+    <div id="loading">🎥 正在加载 AI 模型与摄像头，请允许浏览器权限...</div>
+
+    <div id="ui-intro-1" class="ui-layer">
+        <div class="title">奇妙大自然：生态小卫士</div>
+        <div class="hand-guide"><span class="hand-icon">👋</span> 伸出小手，挥动切开目标！</div>
+        <div class="card-container">
+            <div class="card green">
+                <h2>收集自然宝藏 (挥手切开)</h2>
+                <p>● 目标: 水样、空气、绿植等</p>
+                <p>● 操作: 像切水果一样挥手切开它！</p>
+                <p>● 奖励: 成功收集，增加得分 🌟</p>
+            </div>
+            <div class="card red">
+                <h2>避开虚假干扰 (让它掉落)</h2>
+                <p>● 目标: 虚假报告、篡改数据等</p>
+                <p>● 操作: 千万别碰！(让它们掉出屏幕)</p>
+                <p><strong>● 后果: 切中干扰物 = 扣除时间！❌</strong></p>
+            </div>
+        </div>
+        <div class="hint" onclick="nextIntro()">>>> 点击屏幕 或 按 [空格键] 继续 >>></div>
+        <div class="footer-credits">中国-东盟生态环境智慧监测科普基地 | 广西壮族自治区生态环境监测中心 | 南宁师范大学</div>
+    </div>
+
+    <div id="ui-intro-2" class="ui-layer hidden">
+        <div class="title" style="font-size: 50px; margin-bottom: 5px;">认清大自然的朋友和敌人</div>
+        <div class="hand-guide"><span class="hand-icon">👀</span> 仔细看好咯，别切错啦！</div>
+        <div class="card-container" style="margin-top: 5px;">
+            <div class="card green">
+                <h2>自然宝藏 (切开得分)</h2>
+                <div id="guide-good-grid" class="grid-container"></div>
+            </div>
+            <div class="card red">
+                <h2>虚假干扰 (千万别碰)</h2>
+                <div id="guide-bad-grid" class="grid-container"></div>
+            </div>
+        </div>
+        <div class="hint" onclick="startGame()">>>> 我准备好了！点击屏幕开始 >>></div>
+        <div class="footer-credits">中国-东盟生态环境智慧监测科普基地 | 广西壮族自治区生态环境监测中心 | 南宁师范大学</div>
+    </div>
+
+    <div id="ui-result" class="ui-layer hidden">
+        <div class="title" style="font-size: 70px;">挑战结束！</div>
+        <div id="final-score" style="font-size: 90px; color: #d35400; margin: 20px 0; font-weight: bold; text-shadow: 0 0 20px rgba(255,255,255,1), 3px 3px 0px rgba(255,255,255,0.8);">得分: 0</div>
+        <div id="final-rank" style="font-size: 45px; font-weight: bold; background: rgba(255,255,255,0.95); padding: 15px 50px; border-radius: 20px; box-shadow: 0 8px 20px rgba(0,0,0,0.15);">【 正在评级 】</div>
+        <div id="final-desc" style="font-size: 28px; color: #333; margin-top: 30px; font-weight: bold; background: rgba(255,255,255,0.9); padding: 10px 30px; border-radius: 30px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);"></div>
+        <div class="hint" onclick="resetGame()">>>> 点击屏幕 或 按 [R] 键再玩一次 >>></div>
+        <div class="footer-credits">中国-东盟生态环境智慧监测科普基地 | 广西壮族自治区生态环境监测中心 | 南宁师范大学</div>
+    </div>
+</div>
+
+<script>
+    // ================= 🔊 相对音量控制区 =================
+    const audioBGM = new Audio('assets/bgm.mp3');         
+    audioBGM.loop = true; 
+    audioBGM.volume = 0.1; 
+    
+    const audioCut = new Audio('assets/cut.mp3');         
+    audioCut.volume = 1.0; 
+    audioCut.preload = 'auto'; 
+    
+    const audioError = new Audio('assets/error.mp3');     
+    audioError.volume = 0.6; 
+    audioError.preload = 'auto'; 
+
+    let bgmStarted = false;
+    document.addEventListener('click', function() {
+        if (!bgmStarted && audioBGM.src && !audioBGM.src.endsWith("''")) {
+            audioBGM.play().then(() => {
+                bgmStarted = true;
+            }).catch(e => console.log("等待互动"));
+        }
+    });
+
+    function playSound(audioObj, maxDuration = 0, skipTime = 0, amplify = 1) {
+        if (!audioObj.src || audioObj.src.endsWith("''")) return; 
+        
+        for (let i = 0; i < amplify; i++) {
+            let cloneSound = audioObj.cloneNode();
+            cloneSound.volume = audioObj.volume; 
+            cloneSound.currentTime = skipTime; 
+            
+            cloneSound.play().catch(e => console.log("等待互动"));
+
+            if (maxDuration > 0) {
+                setTimeout(() => {
+                    cloneSound.pause();
+                    cloneSound.remove(); 
+                }, maxDuration);
+            }
+        }
+    }
+
+    // ================= 素材配置 =================
+    const ASSETS_CONFIG = {
+        'water': { file: 'water.png', name: '地表水样', type: 'good', color: '#3cb43c' },
+        'air': { file: 'air.png', name: '环境空气', type: 'good', color: '#3cb43c' },
+        'soil': { file: 'soil.png', name: '土壤环境', type: 'good', color: '#3cb43c' },
+        'sound': { file: 'sound.png', name: '噪声监测', type: 'good', color: '#3cb43c' },
+        'marine': { file: 'marine.png', name: '海洋环境', type: 'good', color: '#3cb43c' },
+        'station': { file: 'station.png', name: '监测站点', type: 'good', color: '#3cb43c' },
+        'auto': { file: 'auto.png', name: '自动设备', type: 'good', color: '#3cb43c' },
+        'shield': { file: 'shield.png', name: '运维保障', type: 'good', color: '#3cb43c' },
+        'earth': { file: 'earth.png', name: '生态系统', type: 'good', color: '#3cb43c' },
+        'bio': { file: 'bio.png', name: '生态生物', type: 'good', color: '#3cb43c' },
+        'ghg': { file: 'ghg.png', name: '温室气体', type: 'good', color: '#3cb43c' },
+        'emergency': { file: 'emergency.png', name: '应急监测', type: 'good', color: '#3cb43c' },
+        
+        'fake': { file: 'fake_report.png', name: '虚假报告', type: 'bad', color: '#dc3c3c' },
+        'modify': { file: 'modify.png', name: '修改参数', type: 'bad', color: '#dc3c3c' },
+        'virus': { file: 'virus_data.png', name: '篡改数据', type: 'bad', color: '#dc3c3c' },
+        'omission': { file: 'omission.png', name: '故意漏检', type: 'bad', color: '#dc3c3c' },
+        'block': { file: 'block.png', name: '阻碍执法', type: 'bad', color: '#dc3c3c' },
+        'destroy': { file: 'destroy.png', name: '破坏设施', type: 'bad', color: '#dc3c3c' },
+        'bad_s': { file: 'bad_sample.png', name: '调换样品', type: 'bad', color: '#dc3c3c' },
+        'chem': { file: 'bad.png', name: '干扰药剂', type: 'bad', color: '#dc3c3c' },
+        'software': { file: 'software.png', name: '作弊软件', type: 'bad', color: '#dc3c3c' },
+        'conceal': { file: 'conceal.png', name: '隐瞒事故', type: 'bad', color: '#dc3c3c' },
+        'transfer': { file: 'transfer.png', name: '违规转包', type: 'bad', color: '#dc3c3c' },
+        'interest': { file: 'interest.png', name: '利益冲突', type: 'bad', color: '#dc3c3c' }
+    };
+
+    const loadedAssets = {};
+    const ASSET_KEYS = Object.keys(ASSETS_CONFIG);
+    let guideGenerated = false;
+
+    function generateGuideUI() {
+        if (guideGenerated) return;
+        const goodGrid = document.getElementById('guide-good-grid');
+        const badGrid = document.getElementById('guide-bad-grid');
+        for (let key of ASSET_KEYS) {
+            let asset = ASSETS_CONFIG[key];
+            let itemDiv = document.createElement('div');
+            itemDiv.className = 'grid-item';
+            itemDiv.innerHTML = `<img src="assets/${asset.file}" alt="${asset.name}"><span style="color:${asset.color}">${asset.name}</span>`;
+            if (asset.type === 'good') goodGrid.appendChild(itemDiv);
+            else badGrid.appendChild(itemDiv);
+        }
+        guideGenerated = true;
+    }
+
+    for (let key of ASSET_KEYS) {
+        let img = new Image();
+        img.src = 'assets/' + ASSETS_CONFIG[key].file;
+        loadedAssets[key] = { ...ASSETS_CONFIG[key], img: img };
+    }
+
+    const videoElement = document.getElementsByClassName('input_video')[0];
+    const canvasElement = document.getElementsByClassName('output_canvas')[0];
+    const canvasCtx = canvasElement.getContext('2d');
+    
+    let state = "INTRO_1"; 
+    let score = 0; let startTime = 0; let penaltyTime = 0;
+    let items = []; let particles = []; let feedbacks = []; let trail = []; 
+    let currentFinger = null; let trauma = 0; 
+
+    class Floater {
+        constructor() {
+            this.key = ASSET_KEYS[Math.floor(Math.random() * ASSET_KEYS.length)];
+            this.data = loadedAssets[this.key];
+            this.size = 110; 
+            this.x = Math.random() * (canvasElement.width - 200) + 100;
+            this.y = canvasElement.height + 50;
+            this.vx = (Math.random() - 0.5) * 8;
+            this.vy = -(Math.random() * 8 + 22); 
+            
+            this.angle = 0;
+            this.spinSpeed = (Math.random() - 0.5) * 0.15; 
+            this.state = "ALIVE";
+        }
+        update() { 
+            this.x += this.vx; 
+            this.y += this.vy; 
+            this.vy += 0.6; 
+            this.angle += this.spinSpeed; 
+        }
+        draw(ctx) {
+            ctx.save(); 
+            ctx.translate(this.x, this.y);
+            
+            ctx.save();
+            ctx.rotate(this.angle);
+            if (this.data.img.complete && this.data.img.naturalWidth !== 0) {
+                ctx.drawImage(this.data.img, -this.size/2, -this.size/2 - 15, this.size, this.size);
+            }
+            ctx.restore();
+            
+            ctx.font = 'bold 22px Microsoft YaHei'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+            ctx.lineWidth = 5; ctx.strokeStyle = 'white'; ctx.strokeText(this.data.name, 0, this.size/2 + 25);
+            ctx.fillStyle = this.data.color; ctx.fillText(this.data.name, 0, this.size/2 + 25);
+            ctx.restore();
+        }
+    }
+
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x; this.y = y; this.color = color;
+            this.vx = (Math.random() - 0.5) * 20; this.vy = (Math.random() - 0.5) * 20;
+            this.life = 1.0; this.size = Math.random() * 12 + 6;
+        }
+        update() { this.x += this.vx; this.y += this.vy; this.life -= 0.03; this.size *= 0.95; }
+        draw(ctx) {
+            ctx.fillStyle = this.color; ctx.globalAlpha = Math.max(0, this.life);
+            ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1.0;
+        }
+    }
+
+    class Feedback {
+        constructor(text, x, y, color) {
+            this.text = text; this.x = x; this.y = y; this.color = color; this.life = 40; this.vy = -3;
+        }
+        update() { this.y += this.vy; this.life--; }
+        draw(ctx) {
+            ctx.font = 'bold 40px Arial'; ctx.fillStyle = this.color; ctx.textAlign = 'center';
+            ctx.globalAlpha = Math.max(0, this.life / 40);
+            ctx.strokeStyle = 'white'; ctx.lineWidth = 4; 
+            ctx.strokeText(this.text, this.x, this.y);
+            ctx.fillText(this.text, this.x, this.y);
+        }
+    }
+
+    function flashScreen() {
+        const overlay = document.getElementById('damage-overlay');
+        overlay.style.opacity = '1';
+        setTimeout(() => { overlay.style.opacity = '0'; }, 150);
+    }
+
+    function nextIntro() {
+        if(state !== "INTRO_1") return;
+        document.getElementById('ui-intro-1').classList.add('hidden');
+        document.getElementById('ui-intro-2').classList.remove('hidden');
+        generateGuideUI(); state = "INTRO_2";
+    }
+
+    function startGame() {
+        if(state !== "INTRO_2") return;
+        document.getElementById('ui-intro-2').classList.add('hidden');
+        document.getElementById('hud-score').style.display = 'block';
+        document.getElementById('hud-time').style.display = 'block';
+        
+        state = "PLAY"; score = 0; penaltyTime = 0; 
+        items = []; particles = []; feedbacks = []; trail = [];
+        startTime = Date.now();
+        updateHUD(0, 60);
+        
+        if(audioBGM.src && !audioBGM.src.endsWith("''")) {
+            audioBGM.play().catch(e=>console.log("等待互动"));
+        }
+    }
+
+    function resetGame() {
+        document.getElementById('ui-result').classList.add('hidden');
+        document.getElementById('ui-intro-1').classList.remove('hidden');
+        state = "INTRO_1";
+    }
+    
+    function updateHUD(s, t) {
+        document.getElementById('score-val').innerText = s;
+        document.getElementById('score-val').style.color = s >= 0 ? '#27ae60' : '#c0392b';
+        document.getElementById('time-val').innerText = t;
+        document.getElementById('time-val').style.color = t > 10 ? '#2980b9' : '#c0392b';
+    }
+
+    function gameLoop() {
+        canvasElement.width = window.innerWidth;
+        canvasElement.height = window.innerHeight;
+        const w = canvasElement.width;
+        const h = canvasElement.height;
+
+        canvasCtx.clearRect(0, 0, w, h);
+
+        if (state === "PLAY") {
+            if (videoElement.readyState >= 2) { 
+                canvasCtx.save();
+                canvasCtx.translate(w, 0); canvasCtx.scale(-1, 1); 
+                canvasCtx.drawImage(videoElement, 0, 0, w, h);
+                canvasCtx.restore();
+                canvasCtx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                canvasCtx.fillRect(0, 0, w, h);
+            }
+
+            let elapsed = (Date.now() - startTime) / 1000;
+            let realRemaining = 60 - elapsed - penaltyTime;
+            
+            updateHUD(score, Math.max(0, realRemaining).toFixed(0));
+            
+            if (realRemaining <= 0) { 
+                state = "RESULT"; 
+                document.getElementById('hud-score').style.display = 'none';
+                document.getElementById('hud-time').style.display = 'none';
+                showResult(score); 
+            }
+
+            canvasCtx.save();
+            if (trauma > 0) {
+                let shake = Math.pow(trauma, 2) * 30;
+                canvasCtx.translate((Math.random() - 0.5) * 2 * shake, (Math.random() - 0.5) * 2 * shake);
+                trauma = Math.max(0, trauma - 0.05);
+            }
+
+            if (currentFinger) {
+                let fx = currentFinger.x * w; let fy = currentFinger.y * h;
+                trail.push({x: fx, y: fy}); if (trail.length > 8) trail.shift();
+            } else if (trail.length > 0) { trail.shift(); }
+
+            if (trail.length > 1) {
+                canvasCtx.beginPath(); canvasCtx.moveTo(trail[0].x, trail[0].y);
+                for (let i = 1; i < trail.length; i++) canvasCtx.lineTo(trail[i].x, trail[i].y);
+                canvasCtx.strokeStyle = 'rgba(255, 200, 100, 0.8)'; canvasCtx.lineWidth = 20; canvasCtx.lineCap = 'round'; canvasCtx.lineJoin = 'round'; canvasCtx.stroke();
+                canvasCtx.lineWidth = 10; canvasCtx.strokeStyle = 'rgba(255, 255, 255, 0.9)'; canvasCtx.stroke();
+            }
+            
+            if (currentFinger) {
+                let fx = currentFinger.x * w; let fy = currentFinger.y * h;
+                canvasCtx.beginPath(); canvasCtx.arc(fx, fy, 12, 0, Math.PI * 2);
+                canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.9)'; canvasCtx.fill();
+                canvasCtx.shadowColor = '#f1c40f'; canvasCtx.shadowBlur = 15;
+                canvasCtx.fill(); canvasCtx.shadowBlur = 0;
+            }
+
+            if (Math.random() < 0.045) items.push(new Floater());
+
+            for (let i = items.length - 1; i >= 0; i--) {
+                let item = items[i]; item.update(); item.draw(canvasCtx);
+                let hit = false;
+                if (currentFinger && item.state === "ALIVE") {
+                    let fx = currentFinger.x * w; let fy = currentFinger.y * h;
+                    if (Math.hypot(item.x - fx, item.y - fy) < item.size / 2 + 35) hit = true; 
+                }
+
+                if (hit) {
+                    item.state = "DEAD";
+                    for(let j=0; j<15; j++) particles.push(new Particle(item.x, item.y, item.data.color));
+                    
+                    if (item.data.type === 'good') {
+                        playSound(audioCut, 0, 0, 3); 
+                        score += 10; 
+                        feedbacks.push(new Feedback(`+10`, item.x, item.y, '#3cb43c'));
+                    } else {
+                        playSound(audioError, 800, 0.5, 1); 
+                        flashScreen(); 
+                        score -= 20; penaltyTime += 5; trauma = Math.min(trauma + 0.8, 1.0); 
+                        feedbacks.push(new Feedback(`-5s 扣分!!`, item.x, item.y, '#dc3c3c'));
+                    }
+                    items.splice(i, 1);
+                } else if (item.y > h + 100) items.splice(i, 1); 
+            }
+
+            for(let i = particles.length-1; i>=0; i--) { particles[i].update(); particles[i].draw(canvasCtx); if(particles[i].life <= 0) particles.splice(i, 1); }
+            for(let i = feedbacks.length-1; i>=0; i--) { feedbacks[i].update(); feedbacks[i].draw(canvasCtx); if(feedbacks[i].life <= 0) feedbacks.splice(i, 1); }
+            canvasCtx.restore();
+        }
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    function showResult(finalScore) {
+        document.getElementById('ui-result').classList.remove('hidden');
+        document.getElementById('final-score').innerText = `最终得分: ${finalScore}`;
+        let rankObj = document.getElementById('final-rank'); let descObj = document.getElementById('final-desc');
+        
+        if (finalScore < 50) {
+            rankObj.innerText = "【 环保新手 】"; rankObj.style.color = "#c0392b"; descObj.innerText = "哎呀被干扰了，还要多多了解大自然哦！";
+        } else if (finalScore < 150) {
+            rankObj.innerText = "【 生态小卫士 】"; rankObj.style.color = "#d35400"; descObj.innerText = "做得不错！成功收集了自然宝藏！";
+        } else {
+            rankObj.innerText = "【 奇妙守护神 】"; rankObj.style.color = "#27ae60"; descObj.innerText = "火眼金睛！你是最棒的大自然守护者！";
+        }
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+            if (!bgmStarted && audioBGM.src && !audioBGM.src.endsWith("''")) {
+                audioBGM.play().then(() => bgmStarted = true).catch(e=>{});
+            }
+            if (state === "INTRO_1") nextIntro();
+            else if (state === "INTRO_2") startGame();
+        }
+        if (e.code === 'KeyR' && state === "RESULT") resetGame();
+    });
+
+    const hands = new Hands({locateFile: (file) => { return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`; }});
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+    hands.onResults((results) => {
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            let lm = results.multiHandLandmarks[0][8]; 
+            currentFinger = { x: 1 - lm.x, y: lm.y }; 
+        } else currentFinger = null;
+    });
+
+    const camera = new Camera(videoElement, {
+        onFrame: async () => {
+            document.getElementById('loading').innerText = '✅ 准备就绪，欢迎来到大自然！';
+            setTimeout(() => document.getElementById('loading').style.display = 'none', 1000);
+            await hands.send({image: videoElement});
+        }, width: 1280, height: 720
+    });
+    
+    camera.start().catch(err => {
+        document.getElementById('loading').innerText = '❌ 摄像头打开失败，请检查权限';
+        alert("无法打开摄像头！请确保浏览器允许调用摄像头。");
+    });
+
+    gameLoop();
+</script>
+</body>
+</html>
